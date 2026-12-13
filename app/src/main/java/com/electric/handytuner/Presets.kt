@@ -32,8 +32,13 @@ data class PresetDef(val key: String, val label: String, val pulse: PulsePart, v
     companion object { const val CUSTOM = "custom:" }
 }
 
-/** A game's settings: the Pulse part (sent through the fork) and HandyTuner's own part ([Profile]). */
-data class GameSettings(val preset: PresetDef, val pulse: PulsePart, val profile: Profile) {
+/** A game's performance settings and its own controller mappings. */
+data class GameSettings(
+    val preset: PresetDef,
+    val pulse: PulsePart,
+    val profile: Profile,
+    val buttons: Map<OdinButton, OdinButton> = emptyMap(),
+) {
     /** Changed from the Quick Menu since the preset was picked. */
     val tweaked get() = pulse != preset.pulse || profile != preset.profile
     val label get() = preset.label + if (tweaked) " (tweaked)" else ""
@@ -80,17 +85,29 @@ object GameStore {
 
     fun get(ctx: Context, id: String) = all(ctx)[id]
 
-    /** Locked: the app process and :overlay both write this, so the read-modify-write needs both together. */
+    /** Change the preset or remove the game. Only setButtons edits an existing game's button layout. */
     @Synchronized fun set(ctx: Context, id: String, s: GameSettings?) = FileGuard.locked(file(ctx)) {
         val m = all(ctx).toMutableMap()
-        if (s == null) m.remove(id) else m[id] = s
+        if (s == null) m.remove(id) else m[id] = m[id]?.let { s.copy(buttons = it.buttons) } ?: s
+        file(ctx).writeAtomic(render(m))
+    }
+
+    /** Keep any preset edits made while the button editor was open. */
+    @Synchronized fun setButtons(ctx: Context, id: String, buttons: Map<OdinButton, OdinButton>) = FileGuard.locked(file(ctx)) {
+        val m = all(ctx).toMutableMap()
+        val current = m[id] ?: return@locked
+        m[id] = current.copy(buttons = buttons.filter { (from, to) -> from != to })
         file(ctx).writeAtomic(render(m))
     }
 
     fun render(m: Map<String, GameSettings>): String = JSONObject().put("v", 1).put("games", JSONObject().apply {
         m.forEach { (id, s) ->
             put(id, JSONObject().put("preset", s.preset.key).put("autoFps", s.pulse.autoFps).put("tier", s.pulse.tier)
-                .put("cap", s.pulse.cap).put("fan", s.pulse.fan).put("profile", s.profile.name))
+                .put("cap", s.pulse.cap).put("fan", s.pulse.fan).put("profile", s.profile.name).apply {
+                    if (s.buttons.isNotEmpty()) put("buttons", JSONObject().apply {
+                        s.buttons.toSortedMap().forEach { (from, to) -> put(from.name, to.name) }
+                    })
+                })
         }
     }).toString(1)
 
@@ -106,7 +123,12 @@ object GameStore {
                 val key = o.getString("preset").let { if (it == "LOW_LATENCY") "COMPETITIVE" else it }   // renamed 2026-09-30
                 val def = Preset.entries.firstOrNull { it.name == key }?.def ?: customs.firstOrNull { it.key == key }
                     ?: PresetDef(key.also { require(it.startsWith(PresetDef.CUSTOM)) }, key.removePrefix(PresetDef.CUSTOM), pulse, profile)
-                id to GameSettings(def, pulse, profile)
+                val savedButtons = o.optJSONObject("buttons")
+                val buttons = OdinButton.entries.mapNotNull { from ->
+                    val target = OdinButton.named(savedButtons?.optString(from.name))
+                    if (target == null || from == target) null else from to target
+                }.toMap()
+                id to GameSettings(def, pulse, profile, buttons)
             }.getOrNull()
         }.toMap()
     }

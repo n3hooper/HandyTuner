@@ -32,6 +32,12 @@ object WhatsNew {
     /** Newest first. The first entry is what the screen shows. */
     val NOTES = listOf(
         listOf(
+            "Games: save digital button swaps per game on the Odin 2 Portal. Use Xbox controller mode and grant HandyTuner access in Shizuku.",
+            "System › Shizuku: install the bundled companion or check GitHub for a newer version.",
+            "System › App conflicts: review competing game watchers and check which settings a game received.",
+            "Battery › Standby: choose what changes when the screen turns off and see how much battery the last standby used.",
+        ),
+        listOf(
             "Odin 2 Mini: where Android blocks AYN's system service, HandyTuner can now work through Shizuku. Charging, fan and display controls come back; TDP can't.",
             "System › Permissions & apps now says when AYN's service is blocked, and walks you through Shizuku.",
             "Quick Menu: the CPU, fan and learning readouts stay live while it's open.",

@@ -1,0 +1,4 @@
+• Save digital button swaps per game on the Odin 2 Portal with Xbox controller mode and Shizuku.
+• Install Shizuku and check for updates from System › Shizuku.
+• Find competing game watchers and check applied profiles in System › App conflicts.
+• Battery › Standby manages Wi-Fi, Bluetooth and Battery Saver when the screen turns off, restores them on wake and reports battery used.

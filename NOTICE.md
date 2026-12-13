@@ -42,8 +42,12 @@ HandyTuner is not the official PULSE and is not endorsed by its authors.
 | Material Symbols icons | Apache License 2.0 | `licenses/MaterialSymbols-Apache-2.0.txt` |
 | AndroidX, Jetpack Compose, Kotlin, kotlinx libraries | Apache License 2.0 | shipped inside the APK |
 | Shizuku API (RikkaApps), to work through Shizuku where AYN's service is blocked | Apache License 2.0 | same text as `licenses/MaterialSymbols-Apache-2.0.txt` |
+| Shizuku companion APK (RikkaApps), distributed unmodified for separate installation | Apache License 2.0 | same text as `licenses/MaterialSymbols-Apache-2.0.txt` |
 | HandyHelper mascot, logo and app icon | GPL-2.0, as part of HandyTuner | made with AI image tools, finished and upscaled by the author |
 | Sounds and music | GPL-2.0, as part of HandyTuner | generated in code (`SoundKit.kt`) |
+
+The companion APK comes from the [official Shizuku releases](https://github.com/RikkaApps/Shizuku/releases).
+The [Shizuku source code](https://github.com/RikkaApps/Shizuku) includes its license and third-party notices.
 
 ## Trademarks
 
@@ -53,11 +57,9 @@ HandyTuner works with.
 
 ## Privacy
 
-HandyTuner has no accounts, ads, analytics or tracking, and sends nothing about you anywhere. It only uses the
-network when you ask it to: the Network test (pings, and a download from Cloudflare's public speed test), the
-DNS benchmark (lookups to your own network's DNS and a fixed list of well-known public providers), and links you
-tap. "Export log file" saves HandyTuner's own log to your Downloads folder; it never leaves the device unless you
-share it.
+HandyTuner has no accounts, ads, analytics or tracking. Network requests include the Network test, the DNS
+benchmark, links you tap, and GitHub requests from the Shizuku setup screen to check for and download releases.
+"Export log file" saves HandyTuner's own log to your Downloads folder for you to share.
 
 ## AI assistance
 

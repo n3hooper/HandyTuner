@@ -48,6 +48,22 @@ class PresetsTest {
         assertEquals(Preset.COMPETITIVE.def, GameStore.parse(old, emptyList()).getValue("com.mojang.minecraftpe").preset)
     }
 
+    @Test fun buttonMappingsTravelWithEachGameAndIgnoreUnknownButtons() {
+        val bindings = mapOf(OdinButton.A to OdinButton.B, OdinButton.M1 to OdinButton.UP)
+        val games = mapOf(
+            "com.dolphin:First game" to GameSettings.of(Preset.BATTERY).copy(buttons = bindings),
+            "com.dolphin:Second game" to GameSettings.of(Preset.PERFORMANCE),
+        )
+        val exported = CustomPresets.render(emptyList(), games)
+        assertEquals(games, CustomPresets.merge(exported, emptyList(), emptyMap())!!.games)
+        val malformed = """
+            {"games":{"com.dolphin":{"preset":"BALANCED","autoFps":60,"fan":4,"profile":"NORMAL",
+            "buttons":{"A":"B","M1":"UP","M2":"M2","B":"unknown","POWER":"A"}}}}
+        """.trimIndent()
+        assertEquals(bindings, GameStore.parse(malformed, emptyList()).getValue("com.dolphin").buttons)
+        assertFalse(games.getValue("com.dolphin:First game").tweaked)
+    }
+
     @Test fun tweakedOnlyWhenChanged() {
         assertFalse(GameSettings.of(Preset.PERFORMANCE).tweaked)
         assertTrue(GameSettings.of(Preset.PERFORMANCE).copy(profile = Profile.LOW_PING).tweaked)

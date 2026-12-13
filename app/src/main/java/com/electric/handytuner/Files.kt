@@ -5,6 +5,9 @@ package com.electric.handytuner
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.RandomAccessFile
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.util.Properties
 
 /**
@@ -14,8 +17,12 @@ import java.util.Properties
  */
 fun File.writeAtomic(bytes: ByteArray) {
     val tmp = File(parentFile, "$name.${System.nanoTime()}.tmp")
-    tmp.writeBytes(bytes)
-    if (!tmp.renameTo(this)) { tmp.delete(); error("couldn't replace $name") }
+    try {
+        tmp.writeBytes(bytes)
+        Files.move(tmp.toPath(), toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+    } finally {
+        tmp.delete()
+    }
 }
 
 fun File.writeAtomic(text: String) = writeAtomic(text.toByteArray())

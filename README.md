@@ -51,7 +51,7 @@ Made and tested on the **AYN Odin 2 Portal** first, with **support for more hand
   temperature you choose, never above 88 °C), and **sleep underclock** while the screen is off.
 - **Battery**: charge limit and play-while-charging, using AYN's own charging switch.
 - **Network**: connection test, Low Latency mode, a DNS benchmark and one-tap Private DNS.
-- **Controller**: face button layout, stick lights, and (beta) external controllers like 8BitDo and Xbox: battery, button and stick
+- **Controller**: face button layout, per-game button mapping on the Odin 2 Portal with Shizuku, stick lights, and (beta) external controllers like 8BitDo and Xbox: battery, button and stick
   test, button shortcuts and a controller preset.
 - **Dock & Display** (beta): resolution for the Odin's screen and the TV, docked and couch presets, a TV-size HUD, a docked charge limit, and more.
 - **System**: Light or Dark theme, every permission at a glance, and **Export log file** for bug reports.
@@ -104,13 +104,14 @@ this off on the **Performance** page.
 
 ## Privacy
 
-No accounts, ads, analytics or tracking. HandyTuner sends nothing about you anywhere. It only uses the network
-when you ask: the Network test, the DNS benchmark (your own DNS and a fixed list of well-known providers), and
-links you tap. Logs stay on your device unless you export and share them.
+No accounts, ads, analytics or tracking. The Network test, DNS benchmark, and links you tap use the network.
+The Shizuku setup screen checks GitHub for Shizuku releases and downloads an update when you choose to install it.
+Logs stay on your device unless you export and share them.
 
 ## Build from source
 
-Needs JDK 17 and the Android SDK.
+Needs JDK 17, Android SDK 34, NDK 27.2.12479018 and CMake 3.22.1.
+The build downloads the bundled Shizuku APK from RikkaApps and verifies its pinned SHA-256.
 
 ```sh
 ./gradlew testDebugUnitTest assembleDebug

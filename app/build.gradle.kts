@@ -1,3 +1,8 @@
+import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.security.DigestInputStream
+import java.security.MessageDigest
 import java.util.Properties
 
 plugins {
@@ -6,15 +11,23 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val shizukuTag = "v13.6.0"
+val shizukuApk = "shizuku-$shizukuTag.r1086.2650830c-release.apk"
+val shizukuSha256 = "6e273ab0e991c4e79bc8b1bbb9b9dd739ccac1a8712a541a214078886b7b790f"
+val shizukuAssets = layout.buildDirectory.dir("generated/shizuku-companion/assets")
+val bundledShizuku = shizukuAssets.map { it.file("shizuku/bundled.apk") }
+
 android {
     namespace = "com.electric.handytuner"
     compileSdk = 34
+    ndkVersion = "27.2.12479018"
     defaultConfig {
         applicationId = "com.electric.handytuner"
         minSdk = 33
         targetSdk = 33
-        versionCode = 29
-        versionName = "0.14.0-beta"
+        versionCode = 30
+        versionName = "0.15.0-beta"
+        resValue("string", "bundled_shizuku_apk", shizukuApk)
     }
     // Release key lives outside the repo; its path and password are in local.properties (git-ignored).
     val local = Properties().apply { rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use(::load) }
@@ -45,7 +58,13 @@ android {
     kotlinOptions { jvmTarget = "17" }
     lint { checkReleaseBuilds = false }
     // Compose is for the app's own screens only; the always-on :overlay process uses plain Views.
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; aidl = true }
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
     // F-Droid: don't embed dependency metadata in the APK/AAB.
     dependenciesInfo {
         includeInApk = false
@@ -71,6 +90,37 @@ val legalAssets = tasks.register<Copy>("legalAssets") {
     from(rootProject.file("licenses"), rootProject.file("pulse/licenses"))
     into(layout.buildDirectory.dir("generated/legal/legal"))
 }
+
+// Bundle the original signed APK as an asset so Android can install Shizuku as its own package.
+val fetchShizukuApk = tasks.register("fetchShizukuApk") {
+    val url = "https://github.com/RikkaApps/Shizuku/releases/download/$shizukuTag/$shizukuApk"
+    inputs.property("url", url)
+    inputs.property("sha256", shizukuSha256)
+    outputs.file(bundledShizuku)
+    doLast {
+        val target = bundledShizuku.get().asFile
+        val temporary = temporaryDir.resolve(shizukuApk)
+        val digest = MessageDigest.getInstance("SHA-256")
+        try {
+            val connection = URI(url).toURL().openConnection().apply {
+                connectTimeout = 15_000
+                readTimeout = 30_000
+            }
+            DigestInputStream(connection.getInputStream(), digest).use { input ->
+                temporary.outputStream().use { input.copyTo(it) }
+            }
+            val actual = digest.digest().joinToString("") { "%02x".format(it) }
+            check(actual == shizukuSha256) { "Bundled Shizuku APK has the wrong SHA-256" }
+            target.parentFile.mkdirs()
+            Files.move(temporary.toPath(), target.toPath(), REPLACE_EXISTING)
+        } finally {
+            temporary.delete()
+        }
+    }
+}
 android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/legal").get().asFile)
-tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach { dependsOn(legalAssets) }
+android.sourceSets["main"].assets.srcDir(shizukuAssets.get().asFile)
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }.configureEach {
+    dependsOn(legalAssets, fetchShizukuApk)
+}
 

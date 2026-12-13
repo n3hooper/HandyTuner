@@ -7,6 +7,7 @@ import android.content.Intent
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Gamepad
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +55,9 @@ fun GamesPage(ctx: Context) {
             }
         }
         RowGroup("More") {
+            NavRow("Button mapping", hint = "Assign the Odin's buttons for each game", icon = Icons.Rounded.Gamepad) { from ->
+                open("Button mapping", from) { ButtonMappingPage(ctx, ::label) { games = GameStore.all(ctx) } }
+            }
             NavRow("Add a game", hint = "Give an app a preset before you play it", icon = Icons.Rounded.AddCircle) { from ->
                 open("Add a game", from) { AddGame(ctx, games.keys) { id -> set(id, GameSettings.of(Preset.NEW_GAME)) } }
             }

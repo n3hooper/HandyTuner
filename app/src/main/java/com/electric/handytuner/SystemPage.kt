@@ -98,6 +98,12 @@ fun SystemPage(act: MainActivity) {
                 value = when { toFix == null -> "Checking…"; toFix == 0 -> "All OK"; else -> "$toFix to look at" }, enabled = c != null) { from ->
                 open("Permissions & apps", from) { ChecksList(act) }
             }
+            NavRow("Shizuku", hint = "Install, start, or check for updates") { from ->
+                open("Shizuku", from) { ShizukuPage(act) }
+            }
+            NavRow("App conflicts", hint = "Find competing game watchers and check applied profiles") { from ->
+                open("App conflicts", from) { AppConflictsPage(act) }
+            }
 
             var logNote by remember { mutableStateOf<String?>(null) }
             ActionRow("Export log file", hint = "For a bug report: saved to Downloads", value = logNote, icon = Icons.Rounded.SaveAlt) {
@@ -124,10 +130,12 @@ fun SystemPage(act: MainActivity) {
             var done by remember { mutableStateOf<Int?>(null) }
             ActionRow("Reset everything to stock", danger = true, confirm = "reset everything", icon = Icons.Rounded.RestartAlt,
                 hint = done?.let { "Done: $it setting${if (it == 1) "" else "s"} put back" } ?: "Puts back every setting HandyTuner changed",
-                help = "Brightness, refresh rate, scanning, Private DNS, button layout, stick lights, sleep underclock, frame caps, " +
+                help = "Brightness, refresh rate, scanning, Private DNS, button layout, stick lights, standby, sleep underclock, frame caps, " +
                     "resolution and the Odin swipe-in menu. Hotkeys and the HUD's look are HandyTuner's own, so they stay.") {
                 scope.launch(Dispatchers.IO) {
                     val n = Originals.saved(act).size
+                    StandbyOptions.save(act, StandbyOptions())
+                    Standby(act).restore(force = true)
                     Originals.restore(act)
                     if (File(act.filesDir, "gms_off").exists()) actions.setPlayServices(true)
                     if (File(act.filesDir, "odin_menu_off").exists()) actions.setOdinMenu(true)

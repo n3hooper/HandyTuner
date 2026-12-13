@@ -139,6 +139,25 @@ Menu are saved to that game, and it's then shown as tweaked.
 **My presets, export & import:** make your own presets (power level or AutoTDP, frame cap, fan, and a battery or
 network part), and share them as a file in your Downloads folder. Importing never overwrites your own presets or games.
 
+### Button mapping
+
+On the Odin 2 Portal, open **Games → Button mapping**, choose a game, and pick what each button should send.
+Use **Save mapping** to apply the changes. HandyTuner switches to that game's mapping automatically after it
+comes to the foreground. **Restore defaults** clears the mappings for that game when you save.
+
+Use the Odin's **Xbox** controller style and enable HandyTuner's overlay and Usage access. Open
+**Games → Button mapping → Set up Shizuku**, or **System → Shizuku**, to install the bundled copy. Android
+may ask you to allow installs from HandyTuner before asking you to confirm the installation. Open
+[Shizuku](https://shizuku.rikka.app/guide/setup/), start it using wireless debugging, then choose **Allow
+Shizuku** on the Button mapping page. The mapping
+supports the face buttons, D-pad, L1/R1, stick clicks, Start/Select, and the M1/M2 paddles when they send
+their controller buttons. Sticks and triggers keep their normal input. The HUD and Quick Menu hotkeys use
+the mapped button values while you play.
+
+When Shizuku is installed, opening **System → Shizuku** checks RikkaApps' stable GitHub release at most once
+per day. **Check for updates** checks immediately. Tap **Update Shizuku** and confirm in Android to install an
+available update. Start Shizuku again if it stops after updating or rebooting.
+
 ---
 
 ## Performance
@@ -173,6 +192,10 @@ PULSE separately; installing the separate PULSE app alongside HandyTuner would m
 - **Charging speed:** the most current the battery takes, from 0.25 A to 1 A, or No limit (the default). Slower
   charging keeps the battery cooler, for example overnight. Higher caps aren't offered: the Odin's fast charging can't
   be capped. After going back to No limit, unplug and replug the charger to get fast charging back.
+- **Standby** can turn off Wi-Fi and Bluetooth and turn on Battery Saver when the screen goes off. The HandyTuner
+  overlay restores the settings it changed on wake. The page shows how long the last standby lasted and the
+  battery percentage used while unplugged. Standby starts off. Enable it and choose which settings to manage.
+  If SleepManager is active, stop its standby service before handing over Wi-Fi, Bluetooth or Battery Saver.
 - **Play sessions:** your recent gaming sessions, newest first.
 
 ---
@@ -255,6 +278,9 @@ Bluetooth.
   behind it; the panel goes away after you restart the Odin. Off brings it back, also after a restart.
 - **Permissions & apps:** every permission HandyTuner needs, with a ✅ or a button to fix it, the PULSE engine's status,
   and which game frontend is installed, if any (optional).
+- **App conflicts** shows whether the OdinTools and Odin Assistant game watchers are enabled and whether
+  SleepManager is active. Turn off the OdinTools watcher here to give HandyTuner control of per-game overrides.
+  The latest per-game check shows what PULSE reported and flags any discrepancies it observed.
 - **Export log file** (saves HandyTuner's own log to Downloads for bug reports; it contains nothing from your other
   apps), **Run setup again**, **Clear safe mode** and **Reset everything to stock**.
 - **About:** **What's new**, **Licenses**, **Source code**, **Discord** and **Support on Ko-fi**.

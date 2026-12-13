@@ -57,7 +57,7 @@ class QuickMenu(
     private val main = Handler(Looper.getMainLooper())
     /** The screen the open menu is on. */
     private var wm: WindowManager? = null
-    private var root: View? = null
+    @Volatile private var root: View? = null
     val showing get() = root != null
 
     /** What the open menu re-reads every [LIVE_MS]: the CPU and fan readouts, and AutoTDP's learning note. */

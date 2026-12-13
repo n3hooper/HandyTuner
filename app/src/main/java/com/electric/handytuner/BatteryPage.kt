@@ -24,6 +24,11 @@ fun BatteryPage(ctx: Context) {
     val open = openSub()
     ConsolePage {
         ChargeGroup(ctx)
+        RowGroup("Sleep") {
+            NavRow("Standby", hint = "Screen-off controls and battery use") { from ->
+                open("Standby", from) { StandbyPage(ctx) }
+            }
+        }
         RowGroup("History") {
             NavRow("Play sessions", hint = if (sessions.isEmpty()) "Nothing yet: play a game for a minute or more" else "Battery used per game, newest first",
                 icon = Icons.Rounded.History, value = sessions.size.takeIf { it > 0 }?.toString(), enabled = sessions.isNotEmpty()) { from ->

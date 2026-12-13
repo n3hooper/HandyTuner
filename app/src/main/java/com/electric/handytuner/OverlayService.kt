@@ -2,9 +2,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 package com.electric.handytuner
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.provider.Settings
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -14,11 +18,13 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.text.SpannableStringBuilder
 import android.text.style.ForegroundColorSpan
 import android.text.style.ImageSpan
 import android.text.style.RelativeSizeSpan
 import android.util.Log
+import android.view.Display
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -26,6 +32,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import kotlin.math.abs
 
 /**
@@ -68,6 +75,13 @@ class OverlayService : AccessibilityService(), QuickMenu.Host {
     private val menu by lazy { QuickMenu(this, actions, bg, this, nunito, mono) }
     private val runner by lazy { ProfileRunner(this, actions) }
     private val front by lazy { Foreground(this) }
+    private val standby by lazy { Standby(this) }
+    private val power by lazy { getSystemService(PowerManager::class.java) }
+    private var standbyReceiverRegistered = false
+    private val buttonMapping by lazy { OdinMappingLink(this, bg) }
+    private val mappingSupported = Build.MODEL.equals(About.TESTED_MODEL, ignoreCase = true)
+    @Volatile private var mappingPackage: String? = null
+    private var mappingCache: Triple<String, Long, Map<OdinButton, OdinButton>>? = null
     override fun runner() = runner
     override fun currentGame() = session?.pkg
 
@@ -221,6 +235,44 @@ class OverlayService : AccessibilityService(), QuickMenu.Host {
         .getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
         .firstOrNull { it.displayId != android.view.Display.DEFAULT_DISPLAY }
 
+    private fun displayActive() = power.isInteractive || tv()?.state == Display.STATE_ON
+
+    private fun queueStandby() {
+        bg.post { stopButtonMapping() }
+        if (!StandbyOptions.load(this).enabled || SafeMode.active(this) || displayActive()) return
+        // Keep the CPU on only long enough to submit the requested changes before suspend.
+        val lock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "HandyTuner:Standby")
+        lock.acquire(8_000)
+        val queued = bg.post {
+            try {
+                standby.sleep(Dock.docked(this, rules), permitted = !SafeMode.active(this))
+            } catch (e: Exception) {
+                Log.w(TAG, "standby start: $e")
+            } finally {
+                lock.release()
+            }
+        }
+        if (!queued) lock.release()
+    }
+
+    private val standbyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> queueStandby()
+                Intent.ACTION_SCREEN_ON -> {
+                    bg.post {
+                        bg.removeCallbacks(watch)
+                        watch.run()
+                    }
+                }
+                Intent.ACTION_POWER_CONNECTED -> bg.post {
+                    if (!SafeMode.active(this@OverlayService)) runCatching { standby.onPowerConnected() }
+                        .onFailure { Log.w(TAG, "standby power: $it") }
+                }
+            }
+        }
+    }
+
     /** Like the Quick Menu's Preset tile: the next built-in or own preset, saved for the game and applied. */
     private fun nextPreset(game: String) {
         val all = SetupRules.presets(this)
@@ -331,6 +383,39 @@ class OverlayService : AccessibilityService(), QuickMenu.Host {
         report(what, Applied.problems(want, got, accepted))
     }
 
+    private var nextProfileCheck = 0L
+    private var checkedGame: String? = null
+    private var lastProfileCheck: AppConflicts.ProfileCheck? = null
+
+    private fun checkGameProfile(game: Open) {
+        val elapsed = SystemClock.elapsedRealtime()
+        if (game.pkg == checkedGame && elapsed < nextProfileCheck) return
+        if (game.pkg != checkedGame) lastProfileCheck = null
+        checkedGame = game.pkg
+        nextProfileCheck = elapsed + 9_000
+        val saved = GameStore.get(this, game.pkg) ?: return
+        val current = pulse.actual()?.takeIf { it.game == game.pkg.substringBefore(':') } ?: return
+        val expected = rules.effective(saved, setup ?: Setup.HANDHELD, SetupRules.presets(this))
+        val findings = Applied.problems(expected.pulse, current).map { it.message }.toMutableList()
+        val wantedFan = expected.pulse.fan
+        if (wantedFan != Actions.FAN_CUSTOM && current.fanMode == wantedFan) {
+            actions.fanMode()?.takeIf { it in Actions.FAN_NAMES && it != wantedFan }?.let {
+                findings += "Device fan is on ${Actions.FAN_NAMES[it]}. The preset asks for ${Actions.FAN_NAMES[wantedFan]}."
+            }
+        }
+        if (mappingSupported && saved.buttons.isNotEmpty() &&
+            Pads.allGamepads().any { it.vendorId == 0x2020 && it.productId == 0x0111 }) {
+            findings += "The built-in controller is in Odin mode. Per-game mappings need Xbox mode."
+        }
+        val now = System.currentTimeMillis()
+        val last = lastProfileCheck
+        if (last != null && last.preset == expected.preset.label && last.findings == findings &&
+            now - last.checkedAt in 0L until 60_000L) return
+        val check = AppConflicts.ProfileCheck(game.label, expected.preset.label, now, findings)
+        AppConflicts.saveCheck(this, check)
+        lastProfileCheck = check
+    }
+
     /** Polls until [ok] holds or the budget runs out, for a change Pulse applies on its own time. */
     private fun pulseSettles(gapMs: Long = 250, tries: Int = 6, ok: () -> Boolean): Boolean {
         for (i in 1..tries) {
@@ -419,6 +504,12 @@ class OverlayService : AccessibilityService(), QuickMenu.Host {
     private val watch = object : Runnable {
         override fun run() {
             runCatching {
+                val safe = SafeMode.active(this@OverlayService)
+                if (!displayActive()) {
+                    if (!safe) chargeTick()
+                    return@runCatching
+                }
+                if (!safe) runCatching { standby.restore() }.onFailure { Log.w(TAG, "standby restore: $it") }
                 // Safe mode: read only. The watcher is stopped rather than skipped a piece, because
                 // every branch below it ends in an apply, and an overlay that crash-loops must not be
                 // the thing that keeps writing to the device between the crashes.
@@ -427,11 +518,13 @@ class OverlayService : AccessibilityService(), QuickMenu.Host {
                 val front0Pkg = com.kei.pulse.appwatch.ScreenTop.onTv(this@OverlayService) ?: usage
                 ownScreen = front0Pkg == packageName
                 main.post { hud?.visibility = if (front0Pkg == packageName) View.GONE else View.VISIBLE }
-                val safe = SafeMode.active(this@OverlayService)
                 // Cleared in the app: take back what safe mode handed to Pulse (its bar, its all-games default).
                 if (safeWas && !safe && pulse.connected) { Log.i(TAG, "safe mode cleared: resuming"); pulse.onConnected() }
                 safeWas = safe
-                if (safe) return@runCatching
+                if (safe) {
+                    stopButtonMapping()
+                    return@runCatching
+                }
                 // "Reset everything to stock", pressed in the app: its settings are already back; drop the rest.
                 val r = java.io.File(filesDir, "reset").lastModified()
                 if (r != resetStamp) {
@@ -458,6 +551,23 @@ class OverlayService : AccessibilityService(), QuickMenu.Host {
                 // The game, not just the app: "app.gamenative:SlimeRancher.exe" once the .exe is running.
                 val fg = if (neutral) pkg else GameId.of(this@OverlayService, pkg!!)
                 val changedProfiles = GameStore.file(this@OverlayService).lastModified().let { m -> (m != profileStamp).also { profileStamp = m } }
+                if (mappingSupported) {
+                    if (neutral || fg == null || menu.showing || afkOn() || (rules.ignoreBuiltIn && padOn) ||
+                        !getSystemService(PowerManager::class.java).isInteractive ||
+                        getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+                        stopButtonMapping()
+                    } else {
+                        val cached = mappingCache
+                        val buttons = if (cached != null && cached.first == fg && cached.second == profileStamp) cached.third
+                        else GameStore.get(this@OverlayService, fg)?.buttons.orEmpty().also {
+                            mappingCache = Triple(fg, profileStamp, it)
+                        }
+                        if (buttons.isNotEmpty() && Grants.usageGranted(this@OverlayService)) {
+                            mappingPackage = pkg
+                            buttonMapping.refresh(buttons)
+                        } else stopButtonMapping()
+                    }
+                }
                 // A switch counts once it holds for two checks (6 s): loading screens flash other activities in
                 // front, and GameNative did at launch, which split one session in two.
                 val confirmed = if (!neutral && fg != front0) (fg == candidate).also { candidate = fg } else { candidate = null; false }
@@ -486,6 +596,7 @@ class OverlayService : AccessibilityService(), QuickMenu.Host {
                 ensureTweaks()
                 chargeTick()
                 pulse.refresh()                            // keep :overlay's status note fresh, so Diagnostics never reads a live engine as absent
+                session?.takeIf { it.pkg == fg }?.let(::checkGameProfile)
                 Unit
             }.onFailure { Log.w(TAG, "watch: $it") }
             bg.postDelayed(this, 3_000)
@@ -495,7 +606,7 @@ class OverlayService : AccessibilityService(), QuickMenu.Host {
     override fun toggleHud() = toggle()
 
     // --- AFK: black screen, lowest brightness, every button held back until A is pressed 3 times ---
-    private var afkView: View? = null
+    @Volatile private var afkView: View? = null
     private val aPresses = ArrayDeque<Long>()
     override fun afkOn() = afkView != null
 
@@ -540,6 +651,15 @@ class OverlayService : AccessibilityService(), QuickMenu.Host {
 
     override fun onServiceConnected() {
         instance = this
+        if (!standbyReceiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_POWER_CONNECTED)
+            }
+            ContextCompat.registerReceiver(this, standbyReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            standbyReceiverRegistered = true
+        }
         // Watchdog first: a service that keeps dying must stop writing before anything else happens,
         // and putting the device back needs the worker this hands the work to.
         val tripped = SafeMode.recordStart(this) && !SafeMode.active(this)
@@ -803,6 +923,10 @@ class OverlayService : AccessibilityService(), QuickMenu.Host {
     private fun tickFor(gen: Int) = object : Runnable {
         override fun run() {
             if (gen != hudGeneration || hud == null) return
+            if (!displayActive()) {
+                bg.postDelayed(this, 3_000)
+                return
+            }
             // Settings changed in the app: rebuild the HUD with the new look (show() reposts the tick).
             if (HudStyle.file(this@OverlayService).lastModified() != styleStamp) { main.post { hide(); show() }; return }
             val r = stats.sample(paused = menu.showing).let { held(it) }
@@ -1003,11 +1127,22 @@ class OverlayService : AccessibilityService(), QuickMenu.Host {
         }
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
-    override fun onInterrupt() {}
+    private fun stopButtonMapping() {
+        if (mappingPackage == null) return
+        mappingPackage = null
+        buttonMapping.refresh(emptyMap())
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val active = mappingPackage ?: return
+        val incoming = event?.packageName?.toString() ?: return
+        if (incoming != active) bg.post { if (mappingPackage == active) stopButtonMapping() }
+    }
+    override fun onInterrupt() { bg.post { stopButtonMapping() } }
 
     override fun onDestroy() {
         instance = null
+        if (standbyReceiverRegistered) unregisterReceiver(standbyReceiver)
         pulse.disconnect()
         hide(); menu.hide(); if (afkView != null) endAfk()
         awakeView?.let { runCatching { getSystemService(WindowManager::class.java).removeView(it) } }; awakeView = null
@@ -1018,7 +1153,12 @@ class OverlayService : AccessibilityService(), QuickMenu.Host {
         // ANR. The worker is quit with quitSafely() just below, which runs what is already queued, so
         // both still happen, only off the main thread. A kill that never reaches onDestroy loses this
         // last session row, which it would have lost anyway.
-        bg.post { endSession(); runner.clear() }
+        bg.post {
+            if (!SafeMode.active(this)) runCatching { standby.restore(force = true) }.onFailure { Log.w(TAG, "standby cleanup: $it") }
+            if (mappingSupported) buttonMapping.close()
+            endSession()
+            runner.clear()
+        }
         worker.quitSafely()
         super.onDestroy()
     }
